@@ -24,14 +24,24 @@ const getEmployeeById = async (req, res) => {
 // Create new employee
 const createEmployee = async (req, res) => {
   try {
-    const { name, email, position } = req.body;
-    const newEmployee = new Employee({ name, email, position });
-    const savedEmployee = await newEmployee.save();
-    res.status(200).json({meesage : "Created Succesfully", data : savedEmployee});
+    const payload = req.body;
+
+    let savedEmployees;
+
+    if (Array.isArray(payload)) {
+      savedEmployees = await Employee.insertMany(payload, { ordered: true });
+      res.status(200).json({ message: "Employees created successfully", data: savedEmployees });
+    } else {
+      const { name, email, position } = payload;
+      const newEmployee = new Employee({ name, email, position });
+      savedEmployees = await newEmployee.save();
+      res.status(200).json({ message: "Employee created successfully", data: savedEmployees });
+    }
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
 };
+
 
 // Update employee
 const updateEmployee = async (req, res) => {
@@ -43,7 +53,7 @@ const updateEmployee = async (req, res) => {
       { new: true, runValidators: true }
     );
     if (!updatedEmployee) return res.status(404).json({ msg: 'Employee not found' });
-    res.json({meesage : "Employee Updated Succesfully",updatedEmployee});
+    res.json({ meesage: "Employee Updated Succesfully", updatedEmployee });
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
