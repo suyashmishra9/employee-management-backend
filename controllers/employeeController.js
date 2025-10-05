@@ -26,19 +26,23 @@ const createEmployee = async (req, res) => {
   try {
     const payload = req.body;
 
-    let savedEmployees;
-
     if (Array.isArray(payload)) {
-      savedEmployees = await Employee.insertMany(payload, { ordered: true });
-      res.status(200).json({ message: "Employees created successfully", data: savedEmployees });
+      const savedEmployees = await Employee.insertMany(payload, { ordered: true });
+      return res.status(200).json({ message: "Employees created successfully", data: savedEmployees });
     } else {
       const { name, email, position } = payload;
+
+      const existing = await Employee.findOne({ email });
+      if (existing) {
+        return res.status(400).json({ error: "Email already exists" });
+      }
+
       const newEmployee = new Employee({ name, email, position });
-      savedEmployees = await newEmployee.save();
-      res.status(200).json({ message: "Employee created successfully", data: savedEmployees });
+      const savedEmployee = await newEmployee.save();
+      return res.status(200).json({ message: "Employee created successfully", data: savedEmployee });
     }
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    return res.status(400).json({ error: error.message });
   }
 };
 
