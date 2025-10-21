@@ -1,10 +1,49 @@
 const Employee = require('../models/Employee');
 
-// Get all employees
+// Get employees with pagination, filtering, sorting, and text search
 const getEmployees = async (req, res) => {
   try {
-    const employees = await Employee.find();
-    res.json(employees);
+    const {
+      page = 1,
+      limit = 10,
+      sort = '-createdAt',
+      q, // text search query
+      position,
+      includeDeleted = 'false',
+    } = req.query;
+
+    const numericPage = Math.max(parseInt(page, 10) || 1, 1);
+    const numericLimit = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
+
+    const filter = {};
+    if (q) {
+      filter.$text = { $search: q };
+    }
+    if (position) {
+      filter.position = position;
+    }
+    if (includeDeleted !== 'true') {
+      filter.isDeleted = false;
+    }
+
+    const query = Employee.find(filter);
+    const totalPromise = Employee.countDocuments(filter);
+    const resultsPromise = query
+      .sort(sort)
+      .skip((numericPage - 1) * numericLimit)
+      .limit(numericLimit);
+
+    const [total, results] = await Promise.all([totalPromise, resultsPromise]);
+
+    res.json({
+      data: results,
+      meta: {
+        page: numericPage,
+        limit: numericLimit,
+        total,
+        totalPages: Math.ceil(total / numericLimit) || 1,
+      },
+    });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -21,7 +60,7 @@ const getEmployeeById = async (req, res) => {
   }
 };
 
-// Create new employee
+// Create new employee (supports array bulk create)
 const createEmployee = async (req, res) => {
   try {
     const payload = req.body;
@@ -57,18 +96,64 @@ const updateEmployee = async (req, res) => {
       { new: true, runValidators: true }
     );
     if (!updatedEmployee) return res.status(404).json({ msg: 'Employee not found' });
-    res.json({ meesage: "Employee Updated Succesfully", updatedEmployee });
+    res.json({ message: "Employee updated successfully", data: updatedEmployee });
   } catch (error) {
     res.status(400).json({ error: error.message });
   }
 };
 
-// Delete employee
+// Soft delete employee
 const deleteEmployee = async (req, res) => {
   try {
-    const deletedEmployee = await Employee.findByIdAndDelete(req.params.id);
-    if (!deletedEmployee) return res.status(404).json({ msg: 'Employee not found' });
-    res.json({ msg: 'Employee deleted Succesfully' });
+    const employee = await Employee.findByIdAndUpdate(
+      req.params.id,
+      { isDeleted: true, deletedAt: new Date() },
+      { new: true }
+    );
+    if (!employee) return res.status(404).json({ msg: 'Employee not found' });
+    res.json({ message: 'Employee soft deleted successfully', data: employee });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// Restore soft-deleted employee
+const restoreEmployee = async (req, res) => {
+  try {
+    const employee = await Employee.findByIdAndUpdate(
+      req.params.id,
+      { isDeleted: false, deletedAt: null },
+      { new: true }
+    );
+    if (!employee) return res.status(404).json({ msg: 'Employee not found' });
+    res.json({ message: 'Employee restored successfully', data: employee });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// Hard delete employee permanently
+const hardDeleteEmployee = async (req, res) => {
+  try {
+    const employee = await Employee.findByIdAndDelete(req.params.id);
+    if (!employee) return res.status(404).json({ msg: 'Employee not found' });
+    res.json({ message: 'Employee permanently deleted' });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
+// Stats endpoint: counts per position
+const getEmployeeStats = async (req, res) => {
+  try {
+    const includeDeleted = req.query.includeDeleted === 'true';
+    const matchStage = includeDeleted ? {} : { isDeleted: false };
+    const stats = await Employee.aggregate([
+      { $match: matchStage },
+      { $group: { _id: '$position', count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+    ]);
+    res.json({ data: stats.map((s) => ({ position: s._id, count: s.count })) });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -79,5 +164,8 @@ module.exports = {
   getEmployeeById,
   createEmployee,
   updateEmployee,
-  deleteEmployee
+  deleteEmployee,
+  restoreEmployee,
+  hardDeleteEmployee,
+  getEmployeeStats,
 };
